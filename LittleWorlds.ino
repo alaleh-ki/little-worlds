@@ -19,7 +19,6 @@ void switchApp(App app, unsigned long now) {
       break;
     case App::Aquarium:
       enterAquarium(now);
-      updateAquarium(now, false);
       break;
     case App::Tarot:
       enterTarot(now);
@@ -50,7 +49,7 @@ void loop() {
       }
       break;
     case App::Aquarium:
-      updateAquarium(now, input == Input::Primary);
+      updateAquarium(now, input);
       break;
     case App::Tarot:
       updateTarot(now, input);

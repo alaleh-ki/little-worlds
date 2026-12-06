@@ -1,5 +1,5 @@
 #include "Aquarium.h"
-#include "Hardware.h"
+#include "ActionFooter.h"
 
 #include "aquarium_assets/aquarium_background.h"
 #include "aquarium_assets/seaweed_background.h"
@@ -10,6 +10,73 @@
 #include "aquarium_assets/small_jellyfish_upward.h"
 
 namespace {
+enum class Screen { Welcome, Introduction, Gameplay };
+Screen screen = Screen::Welcome;
+constexpr unsigned long welcomeMs = 1500;
+constexpr unsigned long welcomeFrameMs = 60;
+unsigned long welcomeStartedAt = 0;
+unsigned long lastWelcomeFrameAt = 0;
+
+void drawCentered(const char* text, int baseline) {
+  const int x = (u8g2.getDisplayWidth() - u8g2.getStrWidth(text)) / 2;
+  u8g2.drawStr(x, baseline, text);
+}
+
+void drawWelcome(unsigned long elapsed) {
+  struct WelcomeBubble {
+    uint8_t x, startY, size, stepMs;
+    uint16_t startMs, lifetimeMs;
+    const uint8_t* bits;
+  };
+  constexpr WelcomeBubble bubbles[] = {
+    {8, 41, bubble_medium_width, 32, 0, 1300, bubble_medium_bits},
+    {24, 58, bubble_small_width, 23, 100, 1280, bubble_small_bits},
+    {39, 49, bubble_small_width, 25, 0, 1440, bubble_small_bits},
+    {53, 58, bubble_medium_width, 24, 180, 1250, bubble_medium_bits},
+    {74, 35, bubble_small_width, 22, 0, 1050, bubble_small_bits},
+    {88, 59, bubble_small_width, 17, 430, 1070, bubble_small_bits},
+    {106, 52, bubble_big_width, 28, 0, 1500, bubble_big_bits},
+    {119, 57, bubble_medium_width, 29, 300, 1120, bubble_medium_bits},
+    {15, 54, bubble_small_width, 20, 650, 850, bubble_small_bits},
+  };
+
+  u8g2.clearBuffer();
+  for (const WelcomeBubble& bubble : bubbles) {
+    if (elapsed < bubble.startMs || elapsed - bubble.startMs >= bubble.lifetimeMs) {
+      continue;
+    }
+    const int y = bubble.startY - static_cast<int>((elapsed - bubble.startMs) / bubble.stepMs);
+    if (y >= 0) {
+      u8g2.drawXBMP(bubble.x, y, bubble.size, bubble.size, bubble.bits);
+    }
+  }
+
+  constexpr char title[] = "AQUARIUM";
+  constexpr int baseline = 38;
+  const uint8_t* previousFont = u8g2.getU8g2()->font;
+  u8g2.setFont(u8g2_font_9x15B_tr);
+  const int width = u8g2.getStrWidth(title);
+  const int left = (u8g2.getDisplayWidth() - width) / 2;
+  const int ascent = u8g2.getFontAscent();
+  u8g2.setDrawColor(0);
+  u8g2.drawBox(left - 2, baseline - ascent - 2, width + 4, ascent + 4);
+  u8g2.setDrawColor(1);
+  drawCentered(title, baseline);
+  u8g2.setFont(previousFont);
+  u8g2.sendBuffer();
+}
+
+void showIntroduction() {
+  screen = Screen::Introduction;
+  u8g2.clearBuffer();
+  drawCentered("Hello, explorer!", 11);
+  drawCentered("Your jellyfish", 23);
+  drawCentered("are hungry.", 34);
+  drawCentered("Feed them!", 46);
+  drawActionFooter(nullptr, "Open");
+  u8g2.sendBuffer();
+}
+
 // -------------------------
 // Jellyfish
 // -------------------------
@@ -576,9 +643,7 @@ const unsigned long SEAWEED_FRAME_INTERVAL = 575;
 unsigned long previousSeaweedFrameTime;
 uint8_t seaweedFrame = 0;
 
-}
-
-void enterAquarium(unsigned long currentTime) {
+void startGameplay(unsigned long currentTime) {
   memcpy(jellyfish, initialJellyfish, sizeof(jellyfish));
   memcpy(smallJellyfish, initialSmallJellyfish, sizeof(smallJellyfish));
 
@@ -622,7 +687,7 @@ void enterAquarium(unsigned long currentTime) {
 // Main loop
 // -------------------------
 
-void updateAquarium(unsigned long currentTime, bool feed) {
+void updateGameplay(unsigned long currentTime, bool feed) {
   if (feed) {
     spawnFood(currentTime);
   }
@@ -656,5 +721,40 @@ void updateAquarium(unsigned long currentTime, bool feed) {
   }
 
   u8g2.sendBuffer();
+}
+
+}
+
+void enterAquarium(unsigned long now) {
+  screen = Screen::Welcome;
+  welcomeStartedAt = now;
+  lastWelcomeFrameAt = now;
+  drawWelcome(0);
+}
+
+void updateAquarium(unsigned long now, Input input) {
+  switch (screen) {
+    case Screen::Welcome: {
+      const unsigned long elapsed = now - welcomeStartedAt;
+      if (elapsed >= welcomeMs) {
+        discardInput(true);
+        showIntroduction();
+      } else if (now - lastWelcomeFrameAt >= welcomeFrameMs) {
+        lastWelcomeFrameAt = now;
+        drawWelcome(elapsed);
+      }
+      break;
+    }
+    case Screen::Introduction:
+      if (input == Input::Primary) {
+        screen = Screen::Gameplay;
+        startGameplay(now);
+        updateGameplay(now, false);
+      }
+      break;
+    case Screen::Gameplay:
+      updateGameplay(now, input == Input::Primary);
+      break;
+  }
 }
 

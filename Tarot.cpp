@@ -1,4 +1,5 @@
 #include "Tarot.h"
+#include "ActionFooter.h"
 
 #include "tarot_oled/tarot_cards.h"
 #include "tarot_oled/tarot_readings.h"
@@ -155,7 +156,7 @@ void showIntroduction(unsigned long now) {
   drawCentered("tarot card", 68);
   drawCentered("and read", 80);
   drawCentered("its tale.", 92);
-  drawCentered("4 OK", 120);
+  drawActionFooter(nullptr, "Continue");
   greetingPhase = 0;
   drawGreetingSparkle(false);
   u8g2.sendBuffer();
@@ -188,9 +189,7 @@ void showCardBack() {
   nextReadingPage = nullptr;
   u8g2.clearBuffer();
   drawUprightArtwork(tarot_card_back, 8);
-  drawCentered("Press to", 104);
-  drawCentered("draw a", 115);
-  drawCentered("card", 126);
+  drawActionFooter(nullptr, "Draw");
   u8g2.sendBuffer();
 }
 
@@ -289,7 +288,7 @@ void showReveal() {
   u8g2.clearBuffer();
   drawUprightArtwork(card, revealTop);
   drawCardTitle(card, 98);
-  drawCentered("4 Read", 124);
+  drawActionFooter(nullptr, "Read");
   u8g2.sendBuffer();
 }
 
@@ -330,11 +329,10 @@ void showReadingPage(const char* text) {
   nextReadingPage = text;
   if (*text) {
     screen = Screen::Reading;
-    drawCentered("4 Next", 124);
+    drawActionFooter(nullptr, "Next");
   } else {
     screen = Screen::ReadingActions;
-    drawCentered("4 Continue", 112);
-    drawCentered("3 Exit", 124);
+    drawActionFooter("Back", "Continue");
   }
   u8g2.sendBuffer();
 }

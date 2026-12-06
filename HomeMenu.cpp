@@ -1,6 +1,6 @@
 #include "HomeMenu.h"
 
-#include "Hardware.h"
+#include "ActionFooter.h"
 
 namespace {
 constexpr int coverWidth = 28;
@@ -106,7 +106,7 @@ void drawGameCard(const GameCard& card, int left, bool focused) {
 
   if (focused) {
     u8g2.drawHLine(left + 3, top + 30, width - 6);
-    u8g2.setFont(u8g2_font_5x7_tr);
+    u8g2.setFont(u8g2_font_4x6_tr);
   } else {
     u8g2.setFont(u8g2_font_3x5im_tr);
   }
@@ -131,7 +131,7 @@ void drawHomeMenu() {
 
   u8g2.setFont(u8g2_font_5x7_tr);
   centerLabel(64, 7, "LittleWorlds");
-  centerLabel(64, 63, "4 Next     3 Play");
+  drawActionFooter("Play", "Next");
   u8g2.setFont(u8g2_font_6x10_tr);
   u8g2.sendBuffer();
 }
