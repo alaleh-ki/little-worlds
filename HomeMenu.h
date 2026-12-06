@@ -1,6 +1,6 @@
 #pragma once
 
-enum class App { Home, Aquarium, Tarot };
+enum class App { Home, Aquarium, Tarot, Flight };
 
 void drawHomeMenu();
 void advanceHomeSelection();

@@ -1,4 +1,5 @@
 #include "Aquarium.h"
+#include "FlightGame.h"
 #include "Hardware.h"
 #include "HomeMenu.h"
 #include "Tarot.h"
@@ -22,6 +23,9 @@ void switchApp(App app, unsigned long now) {
       break;
     case App::Tarot:
       enterTarot(now);
+      break;
+    case App::Flight:
+      enterFlightGame(now);
       break;
   }
 }
@@ -53,6 +57,9 @@ void loop() {
       break;
     case App::Tarot:
       updateTarot(now, input);
+      break;
+    case App::Flight:
+      updateFlightGame(now, input);
       break;
   }
 }
