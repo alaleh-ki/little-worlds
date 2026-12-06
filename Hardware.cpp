@@ -42,7 +42,6 @@ struct Button {
 
 Button primary = {4};
 Button secondary = {3};
-Button navigate = {5};
 bool shortcutHeld = false;
 }
 
@@ -50,7 +49,6 @@ void beginHardware() {
   const unsigned long now = millis();
   primary.begin(now);
   secondary.begin(now);
-  navigate.begin(now);
 
   Wire.begin(8, 9);
   u8g2.setI2CAddress(0x3C << 1);
@@ -82,7 +80,6 @@ void discardInput(bool includeDebouncing) {
 Input readInput(unsigned long now, bool inApp, unsigned long debounceMs) {
   const Edge mainEdge = primary.update(now, debounceMs);
   const Edge backEdge = secondary.update(now, debounceMs);
-  const Edge navEdge = navigate.update(now, 30);
 
   if (shortcutHeld) {
     if (primary.stable == HIGH && secondary.stable == HIGH) {
@@ -98,10 +95,13 @@ Input readInput(unsigned long now, bool inApp, unsigned long debounceMs) {
   }
 
   if (!inApp) {
+    if (primary.stable == LOW && secondary.stable == LOW) {
+      return Input::None;
+    }
     if (mainEdge == Edge::Pressed) {
       return Input::Primary;
     }
-    return navEdge == Edge::Pressed ? Input::Navigate : Input::None;
+    return backEdge == Edge::Pressed ? Input::Secondary : Input::None;
   }
 
   // Wait for release so a second button can complete the shortcut.

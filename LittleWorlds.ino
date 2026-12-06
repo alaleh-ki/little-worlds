@@ -43,9 +43,9 @@ void loop() {
 
   switch (activeApp) {
     case App::Home:
-      if (input == Input::Navigate) {
+      if (input == Input::Primary) {
         advanceHomeSelection();
-      } else if (input == Input::Primary) {
+      } else if (input == Input::Secondary) {
         switchApp(selectedApp(), now);
       }
       break;
