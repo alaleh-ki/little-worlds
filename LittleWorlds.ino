@@ -7,6 +7,9 @@ App activeApp = App::Home;
 
 void switchApp(App app, unsigned long now) {
   discardInput();
+  if (activeApp == App::Tarot) {
+    exitTarot();
+  }
   activeApp = app;
   prepareDisplay(app == App::Tarot ? U8G2_R1 : U8G2_R0);
 
@@ -19,7 +22,7 @@ void switchApp(App app, unsigned long now) {
       updateAquarium(now, false);
       break;
     case App::Tarot:
-      enterTarot();
+      enterTarot(now);
       break;
   }
 }
@@ -50,7 +53,7 @@ void loop() {
       updateAquarium(now, input == Input::Primary);
       break;
     case App::Tarot:
-      updateTarot(input);
+      updateTarot(now, input);
       break;
   }
 }

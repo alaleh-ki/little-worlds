@@ -2,5 +2,6 @@
 
 #include "Hardware.h"
 
-void enterTarot();
-void updateTarot(Input input);
+void enterTarot(unsigned long now);
+void exitTarot();
+void updateTarot(unsigned long now, Input input);

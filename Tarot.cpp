@@ -4,10 +4,42 @@
 #include "tarot_oled/tarot_readings.h"
 
 namespace {
-enum class Screen { Introduction, CardBack, Reveal, Reading, ReadingActions };
+enum class Screen { Welcome, Introduction, CardBack, RevealAnimation, Reveal, Reading, ReadingActions };
 Screen screen = Screen::Introduction;
 int lastCardIndex = -1;
 const char* nextReadingPage = nullptr;
+
+constexpr unsigned long frameMs = 60;
+constexpr unsigned long welcomeFrameMs = 100;
+constexpr unsigned long welcomeMs = 15 * welcomeFrameMs;
+constexpr unsigned long greetingStepMs = 120;
+constexpr unsigned long revealTurnMs = 420;
+constexpr unsigned long revealFullSizeMs = 900;
+constexpr unsigned long revealEndMs = 1260;
+constexpr int revealTop = 4;
+unsigned long animationStartedAt = 0;
+unsigned long lastFrameAt = 0;
+uint8_t greetingPhase = 3;
+
+void resetAnimation(unsigned long now) {
+  animationStartedAt = now;
+  lastFrameAt = now;
+  greetingPhase = 3;
+}
+
+void drawSparkle(int x, int y, bool cross) {
+  u8g2.drawPixel(x, y);
+  if (cross) {
+    u8g2.drawPixel(x - 1, y);
+    u8g2.drawPixel(x + 1, y);
+    u8g2.drawPixel(x, y - 1);
+    u8g2.drawPixel(x, y + 1);
+  }
+}
+
+struct Twinkle {
+  uint8_t x, y, start, lifetime;
+};
 
 void drawCentered(const char* text, int baseline) {
   const int x = (u8g2.getDisplayWidth() - u8g2.getStrWidth(text)) / 2;
@@ -35,21 +67,77 @@ void drawUprightArtwork(const TarotBitmap& card, int top) {
   }
 }
 
-void showIntroduction() {
+void drawWelcomeFrame(unsigned long elapsed) {
+  // Early marks span the screen. Later marks cluster around the title.
+  constexpr Twinkle twinkles[] = {
+    {7, 17, 0, 4}, {51, 104, 0, 5}, {22, 111, 1, 3}, {57, 34, 1, 4},
+    {11, 89, 2, 4}, {39, 19, 3, 5}, {6, 48, 4, 4}, {55, 85, 5, 4},
+    {17, 41, 6, 4}, {45, 93, 7, 4}, {52, 48, 8, 4}, {10, 68, 8, 5},
+    {29, 47, 9, 4}, {20, 84, 10, 4}, {56, 70, 11, 4}, {39, 81, 11, 3},
+    {44, 49, 12, 3}, {27, 85, 12, 3},
+  };
+  const unsigned long frame = elapsed / welcomeFrameMs;
+  u8g2.clearBuffer();
+  if (frame >= 4) {
+    drawCentered("Tarot", 60);
+    drawCentered("Reader", 73);
+  }
+  for (const Twinkle& twinkle : twinkles) {
+    if (frame >= twinkle.start && frame < twinkle.start + twinkle.lifetime) {
+      drawSparkle(twinkle.x, twinkle.y, frame == twinkle.start + 1);
+    }
+  }
+  u8g2.sendBuffer();
+}
+
+constexpr char greeting[] = "seeker.";
+
+void drawGreetingSparkle(bool cross) {
+  const int width = u8g2.getStrWidth(greeting);
+  const int x = (u8g2.getDisplayWidth() + width) / 2 + 3;
+  drawSparkle(x, 30, cross);
+}
+
+void showIntroduction(unsigned long now) {
+  resetAnimation(now);
   screen = Screen::Introduction;
   nextReadingPage = nullptr;
   u8g2.clearBuffer();
   drawCentered("Welcome,", 22);
-  drawCentered("seeker.", 34);
+  drawCentered(greeting, 34);
   drawCentered("Draw a", 56);
   drawCentered("tarot card", 68);
   drawCentered("and read", 80);
   drawCentered("its tale.", 92);
   drawCentered("4 OK", 120);
+  greetingPhase = 0;
+  drawGreetingSparkle(false);
   u8g2.sendBuffer();
 }
 
+void updateGreeting(unsigned long now) {
+  if (greetingPhase == 3) {
+    return;
+  }
+  const unsigned long step = (now - animationStartedAt) / greetingStepMs;
+  const uint8_t phase = step >= 3 ? 3 : step;
+  if (phase == greetingPhase) {
+    return;
+  }
+  if (!(greetingPhase == 0 && phase == 2)) {
+    u8g2.setDrawColor(0);
+    drawGreetingSparkle(greetingPhase == 1);
+    u8g2.setDrawColor(1);
+    if (phase < 3) {
+      drawGreetingSparkle(phase == 1);
+    }
+    u8g2.sendBuffer();
+  }
+  greetingPhase = phase;
+}
+
 void showCardBack() {
+  resetAnimation(0);
   screen = Screen::CardBack;
   nextReadingPage = nullptr;
   u8g2.clearBuffer();
@@ -60,7 +148,77 @@ void showCardBack() {
   u8g2.sendBuffer();
 }
 
-void drawCard() {
+void drawScaledArtwork(const TarotBitmap& card, int width, int height) {
+  const int left = (u8g2.getDisplayWidth() - width) / 2;
+  const int top = revealTop + (card.width - height) / 2;
+  if (width <= 2) {
+    u8g2.drawBox(left, top, width, height);
+    return;
+  }
+
+  const int stride = (card.width + 7) / 8;
+  for (int y = 0; y < height; ++y) {
+    // Sample at pixel centers, then undo the stored clockwise rotation.
+    const int sy = (2 * y + 1) * card.width / (2 * height);
+    const int storedX = card.width - 1 - sy;
+    for (int x = 0; x < width; ++x) {
+      const int sx = (2 * x + 1) * card.height / (2 * width);
+      const uint8_t bits = pgm_read_byte(card.bits + sx * stride + storedX / 8);
+      if (bits & (1 << (storedX % 8))) {
+        u8g2.drawPixel(left + x, top + y);
+      }
+    }
+  }
+}
+
+void drawRevealTwinkles(unsigned long frame, int width) {
+  // The inner marks only show while their positions are clear of the card.
+  constexpr Twinkle twinkles[] = {
+    {5, 17, 0, 4}, {58, 26, 0, 5}, {4, 65, 2, 5}, {59, 73, 4, 5},
+    {12, 31, 5, 4}, {48, 55, 6, 5}, {17, 70, 7, 5}, {56, 39, 9, 5},
+    {13, 51, 10, 5}, {61, 64, 12, 5}, {5, 28, 14, 5},
+    {57, 21, 14, 6}, {6, 75, 14, 5},
+  };
+  const int left = (u8g2.getDisplayWidth() - width) / 2;
+  for (const Twinkle& twinkle : twinkles) {
+    if (frame >= twinkle.start && frame < twinkle.start + twinkle.lifetime) {
+      const bool cross = frame == twinkle.start + 1;
+      const int radius = cross ? 1 : 0;
+      if (twinkle.x + radius < left || twinkle.x - radius >= left + width) {
+        drawSparkle(twinkle.x, twinkle.y, cross);
+      }
+    }
+  }
+}
+
+void drawRevealFrame(unsigned long elapsed) {
+  struct Size { uint8_t width, height; };
+  constexpr Size receding[] = {
+    {46, 81}, {44, 79}, {40, 76}, {34, 72}, {26, 67}, {17, 62}, {8, 58},
+  };
+  constexpr Size returning[] = {
+    {2, 55}, {6, 57}, {13, 61}, {21, 65},
+    {29, 70}, {36, 74}, {42, 78}, {45, 80},
+  };
+  const TarotBitmap& card = tarot_major_arcana[lastCardIndex];
+  int width = card.height;
+  u8g2.clearBuffer();
+  if (elapsed < revealTurnMs) {
+    const Size size = receding[elapsed / frameMs];
+    width = size.width;
+    drawScaledArtwork(tarot_card_back, width, size.height);
+  } else if (elapsed < revealFullSizeMs) {
+    const Size size = returning[(elapsed - revealTurnMs) / frameMs];
+    width = size.width;
+    drawScaledArtwork(card, width, size.height);
+  } else {
+    drawUprightArtwork(card, revealTop);
+  }
+  drawRevealTwinkles(elapsed / frameMs, width);
+  u8g2.sendBuffer();
+}
+
+void startReveal(unsigned long now) {
   int cardIndex;
   if (lastCardIndex < 0) {
     cardIndex = random(tarot_major_arcana_count);
@@ -73,10 +231,17 @@ void drawCard() {
   }
 
   lastCardIndex = cardIndex;
+  resetAnimation(now);
+  screen = Screen::RevealAnimation;
+  drawRevealFrame(0);
+}
+
+void showReveal() {
+  resetAnimation(0);
   screen = Screen::Reveal;
-  const TarotBitmap& card = tarot_major_arcana[cardIndex];
+  const TarotBitmap& card = tarot_major_arcana[lastCardIndex];
   u8g2.clearBuffer();
-  drawUprightArtwork(card, 4);
+  drawUprightArtwork(card, revealTop);
   drawCardTitle(card, 98);
   drawCentered("4 Read", 124);
   u8g2.sendBuffer();
@@ -130,25 +295,63 @@ void showReadingPage(const char* text) {
 
 }
 
-void enterTarot() {
-  showIntroduction();
+void enterTarot(unsigned long now) {
+  resetAnimation(now);
+  nextReadingPage = nullptr;
+  screen = Screen::Welcome;
+  drawWelcomeFrame(0);
 }
 
-void updateTarot(Input input) {
+void exitTarot() {
+  resetAnimation(0);
+  nextReadingPage = nullptr;
+  screen = Screen::Introduction;
+}
+
+void updateTarot(unsigned long now, Input input) {
+  const unsigned long elapsed = now - animationStartedAt;
+  if (screen == Screen::Welcome) {
+    if (input == Input::Primary || elapsed >= welcomeMs) {
+      showIntroduction(now);
+    } else if (now - lastFrameAt >= welcomeFrameMs) {
+      lastFrameAt = now;
+      drawWelcomeFrame(elapsed);
+    }
+    return;
+  }
+  if (screen == Screen::RevealAnimation) {
+    // Cancel pending individual presses while leaving chord detection active.
+    discardInput();
+    if (now - lastFrameAt >= frameMs) {
+      if (elapsed >= revealEndMs) {
+        showReveal();
+      } else {
+        lastFrameAt = now;
+        drawRevealFrame(elapsed);
+      }
+    }
+    return;
+  }
   if (screen == Screen::ReadingActions && input == Input::Secondary) {
-    showIntroduction();
+    showIntroduction(now);
     return;
   }
   if (input != Input::Primary) {
+    if (screen == Screen::Introduction) {
+      updateGreeting(now);
+    }
     return;
   }
 
   switch (screen) {
+    case Screen::Welcome:
+    case Screen::RevealAnimation:
+      break;
     case Screen::Introduction:
       showCardBack();
       break;
     case Screen::CardBack:
-      drawCard();
+      startReveal(now);
       break;
     case Screen::Reveal: {
       const char* reading = tarot_readings[lastCardIndex];
