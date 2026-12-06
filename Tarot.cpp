@@ -4,12 +4,16 @@
 #include "tarot_oled/tarot_readings.h"
 
 namespace {
-enum class Screen { Welcome, Introduction, CardBack, RevealAnimation, Reveal, Reading, ReadingActions };
+enum class Screen { Orientation, Welcome, Introduction, CardBack, RevealAnimation, Reveal, Reading, ReadingActions };
 Screen screen = Screen::Introduction;
 int lastCardIndex = -1;
 const char* nextReadingPage = nullptr;
 
 constexpr unsigned long frameMs = 60;
+constexpr unsigned long orientationLeadMs = 60;
+constexpr unsigned long orientationTurnMs = 780;
+constexpr unsigned long orientationPortraitMs = orientationLeadMs + orientationTurnMs;
+constexpr unsigned long orientationMs = orientationPortraitMs + 700;
 constexpr unsigned long welcomeFrameMs = 100;
 constexpr unsigned long welcomeMs = 15 * welcomeFrameMs;
 constexpr unsigned long greetingStepMs = 120;
@@ -44,6 +48,48 @@ struct Twinkle {
 void drawCentered(const char* text, int baseline) {
   const int x = (u8g2.getDisplayWidth() - u8g2.getStrWidth(text)) / 2;
   u8g2.drawStr(x, baseline, text);
+}
+
+void drawOrientationFrame(unsigned long elapsed) {
+  struct Point { int x, y; };
+  // Cosine and sine in units of 1/128, from landscape to a quarter turn.
+  constexpr Point angles[] = {
+    {128, 0}, {127, 15}, {124, 31}, {120, 45}, {113, 59}, {105, 73},
+    {96, 85}, {85, 96}, {73, 105}, {59, 113}, {45, 120}, {31, 124},
+    {15, 127}, {0, 128},
+  };
+  constexpr Point outline[] = {{-17, -10}, {17, -10}, {17, 10}, {-17, 10}};
+  constexpr Point screenOutline[] = {{-12, -7}, {13, -7}, {13, 7}, {-12, 7}};
+  constexpr Point arrow[] = {{91, 39}, {96, 36}, {100, 31}, {101, 25}, {99, 20}};
+  const bool portrait = elapsed >= orientationPortraitMs;
+  const unsigned long turnElapsed = elapsed > orientationLeadMs ? elapsed - orientationLeadMs : 0;
+  const Point angle = angles[portrait ? orientationTurnMs / frameMs : turnElapsed / frameMs];
+  const auto rotate = [angle](Point point) -> Point {
+    return {62 + (point.x * angle.x + point.y * angle.y) / 128,
+            26 + (point.y * angle.x - point.x * angle.y) / 128};
+  };
+  const auto drawOutline = [&rotate](const Point (&corners)[4]) {
+    for (uint8_t i = 0; i < 4; ++i) {
+      const Point start = rotate(corners[i]);
+      const Point end = rotate(corners[(i + 1) % 4]);
+      u8g2.drawLine(start.x, start.y, end.x, end.y);
+    }
+  };
+
+  u8g2.clearBuffer();
+  drawOutline(outline);
+  drawOutline(screenOutline);
+  const Point button = rotate({-15, 0});
+  u8g2.drawPixel(button.x, button.y);
+  if (!portrait) {
+    for (uint8_t i = 1; i < sizeof(arrow) / sizeof(arrow[0]); ++i) {
+      u8g2.drawLine(arrow[i - 1].x, arrow[i - 1].y, arrow[i].x, arrow[i].y);
+    }
+    u8g2.drawLine(99, 20, 98, 25);
+    u8g2.drawLine(99, 20, 104, 22);
+  }
+  drawCentered(portrait ? "...to portrait mode!" : "Turn your world...", 60);
+  u8g2.sendBuffer();
 }
 
 void drawCardTitle(const TarotBitmap& card, int baseline) {
@@ -298,8 +344,8 @@ void showReadingPage(const char* text) {
 void enterTarot(unsigned long now) {
   resetAnimation(now);
   nextReadingPage = nullptr;
-  screen = Screen::Welcome;
-  drawWelcomeFrame(0);
+  screen = Screen::Orientation;
+  drawOrientationFrame(0);
 }
 
 void exitTarot() {
@@ -310,6 +356,21 @@ void exitTarot() {
 
 void updateTarot(unsigned long now, Input input) {
   const unsigned long elapsed = now - animationStartedAt;
+  if (screen == Screen::Orientation) {
+    if (elapsed >= orientationMs) {
+      // Suppress a press already sampled during the intro, even mid-debounce.
+      discardInput(true);
+      prepareDisplay(U8G2_R1);
+      resetAnimation(now);
+      screen = Screen::Welcome;
+      drawWelcomeFrame(0);
+    } else if (lastFrameAt - animationStartedAt < orientationPortraitMs &&
+               now - lastFrameAt >= frameMs) {
+      lastFrameAt = now;
+      drawOrientationFrame(elapsed);
+    }
+    return;
+  }
   if (screen == Screen::Welcome) {
     if (input == Input::Primary || elapsed >= welcomeMs) {
       showIntroduction(now);
@@ -344,6 +405,7 @@ void updateTarot(unsigned long now, Input input) {
   }
 
   switch (screen) {
+    case Screen::Orientation:
     case Screen::Welcome:
     case Screen::RevealAnimation:
       break;

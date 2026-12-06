@@ -8,5 +8,5 @@ enum class Input { None, Primary, Secondary, Navigate, Home };
 
 void beginHardware();
 void prepareDisplay(const u8g2_cb_t* rotation);
-void discardInput();
+void discardInput(bool includeDebouncing = false);
 Input readInput(unsigned long now, bool inApp, unsigned long debounceMs);

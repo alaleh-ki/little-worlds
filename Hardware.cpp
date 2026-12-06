@@ -13,12 +13,14 @@ struct Button {
   int stable;
   unsigned long changedAt;
   bool pending;
+  bool ignorePress;
 
   void begin(unsigned long now) {
     pinMode(pin, INPUT_PULLUP);
     raw = stable = digitalRead(pin);
     changedAt = now;
     pending = false;
+    ignorePress = false;
   }
 
   Edge update(unsigned long now, unsigned long debounceMs) {
@@ -26,6 +28,9 @@ struct Button {
     if (sample != raw) {
       raw = sample;
       changedAt = now;
+    }
+    if (raw == HIGH && now - changedAt >= debounceMs) {
+      ignorePress = false;
     }
     if (raw == stable || now - changedAt < debounceMs) {
       return Edge::None;
@@ -65,9 +70,13 @@ void prepareDisplay(const u8g2_cb_t* rotation) {
   u8g2.clearBuffer();
 }
 
-void discardInput() {
+void discardInput(bool includeDebouncing) {
   primary.pending = false;
   secondary.pending = false;
+  if (includeDebouncing) {
+    primary.ignorePress = primary.raw == LOW;
+    secondary.ignorePress = secondary.raw == LOW;
+  }
 }
 
 Input readInput(unsigned long now, bool inApp, unsigned long debounceMs) {
@@ -97,10 +106,10 @@ Input readInput(unsigned long now, bool inApp, unsigned long debounceMs) {
 
   // Wait for release so a second button can complete the shortcut.
   if (mainEdge == Edge::Pressed) {
-    primary.pending = true;
+    primary.pending = !primary.ignorePress;
   }
   if (backEdge == Edge::Pressed) {
-    secondary.pending = true;
+    secondary.pending = !secondary.ignorePress;
   }
   const bool mainReleased = mainEdge == Edge::Released && primary.pending;
   const bool backReleased = backEdge == Edge::Released && secondary.pending;

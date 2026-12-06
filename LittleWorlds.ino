@@ -11,7 +11,7 @@ void switchApp(App app, unsigned long now) {
     exitTarot();
   }
   activeApp = app;
-  prepareDisplay(app == App::Tarot ? U8G2_R1 : U8G2_R0);
+  prepareDisplay(U8G2_R0);
 
   switch (app) {
     case App::Home:
