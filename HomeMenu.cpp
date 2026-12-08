@@ -1,6 +1,8 @@
 #include "HomeMenu.h"
 
 #include "ActionFooter.h"
+#include "FlightGame.h"
+#include "flight_assets/sirene_player.h"
 
 namespace {
 constexpr int coverWidth = 28;
@@ -32,34 +34,21 @@ const uint8_t tarotCover[] PROGMEM = {
   0x80, 0xff, 0x1f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 
-// A jellyfish swimming between the reef columns.
-const uint8_t flightCover[] PROGMEM = {
-  0x00, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x00, 0x05, 0x0a, 0x00, 0x00, 0x05,
-  0x0a, 0x00, 0x00, 0x05, 0x0a, 0x00, 0x00, 0x05, 0x0a, 0x00, 0x00, 0x05,
-  0x0a, 0x00, 0x00, 0x05, 0x3f, 0x00, 0xc0, 0x0f, 0x00, 0xf8, 0x01, 0x00,
-  0x00, 0xfe, 0x07, 0x00, 0x00, 0xff, 0x0f, 0x02, 0x20, 0xff, 0x0f, 0x00,
-  0x00, 0xfe, 0x07, 0x00, 0x00, 0x24, 0x45, 0x00, 0x08, 0x24, 0x09, 0x00,
-  0x00, 0x12, 0x0a, 0x00, 0x00, 0x12, 0x12, 0x00, 0x00, 0x14, 0x0a, 0x00,
-  0x00, 0x14, 0x09, 0x00, 0x00, 0x20, 0x01, 0x00, 0x3f, 0x20, 0xc0, 0x0f,
-  0x0a, 0x00, 0x00, 0x05, 0x0a, 0x00, 0x00, 0x05, 0x0a, 0x00, 0x00, 0x05,
-  0x0a, 0x00, 0x00, 0x05, 0x0a, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00,
-};
-
 struct GameCard {
   App app;
   const char* title;
   const char* subtitle;
   const uint8_t* cover;
+  uint8_t nativeSize = 0;
 };
 
 static_assert(sizeof(aquariumCover) == coverStride * coverHeight, "Invalid Aquarium cover size");
 static_assert(sizeof(tarotCover) == coverStride * coverHeight, "Invalid Tarot cover size");
-static_assert(sizeof(flightCover) == coverStride * coverHeight, "Invalid Flight cover size");
 
 constexpr GameCard games[] = {
   {App::Aquarium, "Aquarium", nullptr, aquariumCover},
   {App::Tarot, "Tarot", "Reader", tarotCover},
-  {App::Flight, "Jellyfish", "Flight", flightCover},
+  {App::Flight, FlightTitle::firstLine, FlightTitle::secondLine, SirenePlayer::ink16, 16},
 };
 constexpr unsigned int gameCount = sizeof(games) / sizeof(games[0]);
 unsigned int selected = 0;
@@ -117,7 +106,13 @@ void drawGameCard(const GameCard& card, int left, bool focused) {
 
   const int artWidth = focused ? coverWidth : 20;
   const int artHeight = focused ? coverHeight : 20;
-  drawCover(card.cover, center - artWidth / 2, top + (focused ? 2 : 1), artWidth, artHeight);
+  const int artTop = top + (focused ? 2 : 1);
+  if (card.nativeSize) {
+    u8g2.drawXBMP(center - card.nativeSize / 2, artTop + (artHeight - card.nativeSize) / 2,
+                  card.nativeSize, card.nativeSize, card.cover);
+  } else {
+    drawCover(card.cover, center - artWidth / 2, artTop, artWidth, artHeight);
+  }
 
   if (focused) {
     u8g2.drawHLine(left + 3, top + 30, width - 6);
